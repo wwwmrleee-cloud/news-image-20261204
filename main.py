@@ -16,6 +16,23 @@ import sys
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 PNG_IEND = b"IEND"
 
+# Competition hard limits: the poster must be at most 1024x1024 pixels
+# and at most 1 MiB. Enforced before anything is written, so a bad
+# poster can never reach the output directory.
+MAX_DIMENSION = 1024
+MAX_BYTES = 1024 * 1024
+
+
+def _png_dimensions(data):
+    """Return (width, height) from the IHDR chunk, or None if malformed."""
+    if len(data) < 24:
+        return None
+    if data[12:16] != b"IHDR":
+        return None
+    width = int.from_bytes(data[16:20], "big")
+    height = int.from_bytes(data[20:24], "big")
+    return width, height
+
 
 def _sha256(path):
     digest = hashlib.sha256()
@@ -38,6 +55,18 @@ def main():
         return 1
     if PNG_IEND not in data[-16:]:
         print("entry.png has no IEND trailer", file=sys.stderr)
+        return 1
+    if len(data) > MAX_BYTES:
+        print("entry.png is %d bytes, over the 1 MiB limit"
+              % len(data), file=sys.stderr)
+        return 1
+    dimensions = _png_dimensions(data)
+    if dimensions is None:
+        print("entry.png has no readable IHDR chunk", file=sys.stderr)
+        return 1
+    if dimensions[0] > MAX_DIMENSION or dimensions[1] > MAX_DIMENSION:
+        print("entry.png is %dx%d, over the 1024x1024 limit"
+              % dimensions, file=sys.stderr)
         return 1
 
     os.makedirs(out_dir, exist_ok=True)
